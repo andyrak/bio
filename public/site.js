@@ -36,7 +36,13 @@ const ctx=canvas.getContext('2d');
 if(!ctx)return;
 const mountain=$('#mountain'),tools=$('.scene-tools'),hint=$('#gesture'),reset=$('#resetView');
 const back=document.createElement('canvas'),front=document.createElement('canvas');
-let night=false,variant=0,terrain,brush;
+// The compositor can reuse the static sky and forest without copying
+// either full-size canvas across the drawing surface on every frame.
+for(const layer of [back,front])layer.setAttribute('aria-hidden','true');
+canvas.before(back);
+canvas.after(front);
+let night=false,variant=0,terrain,brush,sceneScale;
+const ink={context:ctx};
 const colors=new Map();
 function color(c){
  if(!colors.has(c)){
@@ -45,17 +51,16 @@ function color(c){
  }
  return colors.get(c);
 }
-function trace(pts,start=0,end=pts.length-2){
- brush.beginPath();brush.moveTo(pts[start],pts[start+1]);
- for(let i=start+2;i<=end;i+=2)brush.lineTo(pts[i],pts[i+1]);
+function trace(pts){
+ brush.beginPath();brush.moveTo(pts[0],pts[1]);
+ for(let i=2;i<pts.length;i+=2)brush.lineTo(pts[i],pts[i+1]);
 }
 const pen={
  rect(x,y,w,h,c,a=1){brush.fillStyle=color(c);brush.globalAlpha=a;brush.fillRect(x,y,w,h)},
  dot(x,y,r,c,a=1){brush.fillStyle=color(c);brush.globalAlpha=a;brush.beginPath();brush.arc(x,y,r,0,2*Math.PI);brush.fill()},
- line(pts,c,w,a=1,start,end){trace(pts,start,end);brush.strokeStyle=color(c);brush.globalAlpha=a;brush.lineWidth=w;brush.stroke()},
+ line(pts,c,w,a=1){trace(pts);brush.strokeStyle=color(c);brush.globalAlpha=a;brush.lineWidth=w;brush.stroke()},
  fill(pts,c,a=1){trace(pts);brush.fillStyle=color(c);brush.globalAlpha=a;brush.fill()}
 };
-pen.segment=pen.line;
 
 // Keep the stars, trees and lake in two layers. Only the contours need to be drawn again.
 function resolution(){
@@ -63,15 +68,23 @@ function resolution(){
  return Math.min(1.6,Math.max(1,Math.round(pixels/120)*.1));
 }
 function prepare(){
- const scale=resolution();
- for(const layer of [canvas,back,front]){
+ const scale=sceneScale=resolution();
+ for(const layer of [back,front]){
   layer.width=Math.round(1200*scale);layer.height=Math.round(850*scale);
   const context=layer.getContext('2d');
   context.setTransform(scale,0,0,scale,0,0);context.lineJoin='round';
  }
  brush=back.getContext('2d');
  terrain=mountainScene({...pen,beginForeground(){brush=front.getContext('2d')}},variant,night);
- brush=ctx;
+ resizeTerrain();
+}
+let quality=1.25,slowFrames=0;
+function resizeTerrain(){
+ // Bound the moving layer independently of the device pixel ratio.
+ const scale=Math.min(sceneScale,quality);
+ canvas.width=Math.round(1200*scale);
+ canvas.height=Math.round(850*scale);
+ slowFrames=0;
 }
 const preference=window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const playback=$('#motion');
@@ -88,19 +101,26 @@ function invalidate(){dirty=true;requestDraw()}
 function draw(now){
  frameId=null;
  if(!visible||document.hidden)return;
- // Cap ambient work at 30 fps. Input can use the very next screen refresh.
- if(!dirty&&lastTime!==null&&now-lastTime<1000/30-1){
+ // Cap ambient work at 60 fps. Input can use the very next screen refresh.
+ if(!dirty&&lastTime!==null&&now-lastTime<1000/60-1){
   if(playing)requestDraw();
   return;
  }
  if(playing){
-  seconds=(seconds??0)+(lastTime===null?0:Math.min(100,now-lastTime)/1000);
+  // Keep the sweep on wall time even when a busy browser drops frames.
+  seconds=(seconds??0)+(lastTime===null?0:(now-lastTime)/1000);
   lastTime=now;
  }
  if(!terrain)prepare();
- ctx.globalAlpha=1;ctx.drawImage(back,0,0,1200,850);
- terrain(pen,{turn:heading()*Math.PI/180,seconds});
- ctx.globalAlpha=1;ctx.drawImage(front,0,0,1200,850);
+ // Ignore isolated stalls. Only scale down the moving layer if the
+ // renderer consistently takes most of a screen refresh to paint.
+ if(slowFrames>=10&&canvas.width>900){
+  quality=canvas.width>1200?1:.75;
+  resizeTerrain();
+ }
+ const start=performance.now();
+ terrain(ink,{turn:heading()*Math.PI/180,seconds});
+ slowFrames=performance.now()-start>12?slowFrames+1:Math.max(0,slowFrames-1);
  dirty=false;
  if(playing)requestDraw();
 }
@@ -150,7 +170,7 @@ preference?.addEventListener?.('change',e=>setPlaying(!e.matches));
 window.addEventListener('scroll',scroll,{passive:true});
 window.addEventListener('resize',()=>{
  measure();
- if(terrain&&Math.round(1200*resolution())!==canvas.width){terrain=null;invalidate()}
+ if(terrain&&resolution()!==sceneScale){terrain=null;invalidate()}
 });
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden)suspend();
