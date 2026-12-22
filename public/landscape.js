@@ -128,7 +128,7 @@ function mountainScene(pen, variant = 0, night = false, view = {}) {
   const drift=new Float32Array(stride),swell=new Float32Array(stride);
   const cross=new Float32Array(stride),eddy=new Float32Array(stride);
   const edge=new Float32Array(stride),visible=new Uint8Array(rows*stride);
-  function breathe(seconds){
+  function breathe(seconds,vector){
     const active=seconds!=null,t=seconds||0;
     const clock=(t+arrival(38))%period;
     for(let j=0;j<stride;j++){
@@ -140,7 +140,7 @@ function mountainScene(pen, variant = 0, night = false, view = {}) {
     }
     // Walk from front to back to flag the short strokes hidden by closer
     // lines. Preserve a margin for line width and antialiasing.
-    edge.fill(Infinity);
+    if(vector)edge.fill(Infinity);
     for(let i=rows-1;i>=0;i--){
       const pts=paths[i],start=i*stride;
       const offset=abs(clock-arrival(i)),delta=min(offset,period-offset);
@@ -161,36 +161,109 @@ function mountainScene(pen, variant = 0, night = false, view = {}) {
           y-=amplitude*(3.8*broad+1.9*fine+1.6*flex+wash*(2.8+1.8*fine)+focus*1.1);
         }
         pts[2*j+1]=y;
-        visible[k]=y<edge[j]+3.5;
-        edge[j]=min(edge[j],y);
+        if(vector){
+          visible[k]=y<edge[j]+3.5;
+          edge[j]=min(edge[j],y);
+        }
       }
     }
   }
+  // Rasterize the visible contours front to back in one reusable image.
+  // At each column, pixels below the nearest opaque ridge are already done.
+  // This avoids thousands of path strokes and painting the valley 104 times.
+  function makeSurface(context){
+    const width=context.canvas.width,scale=width/1200,height=Math.ceil(672*scale);
+    const image=context.createImageData(width,height),pixels=image.data;
+    // The forest is opaque from its ridgeline down. Stop just below its
+    // edge, allowing for antialiasing and the different layer resolutions.
+    const forestLimit=new Int32Array(width);
+    for(let x=0;x<width;x++){
+      const u=(x+.5)/(5*scale),i=Math.floor(u);
+      forestLimit[x]=min(height,Math.ceil((forest[i]+(u-i)*(forest[i+1]-forest[i])+4)*scale));
+    }
+    const limit=new Int32Array(width);
+    function begin(){
+      pixels.fill(0);
+      limit.set(forestLimit);
+    }
+    function band(pts,k,ground,near,baseAlpha,glint,focus,tone,thickness,opacity){
+      const left=pts[k]*scale;
+      let x=Math.round(left);
+      for(let j=k;j<k+6;j+=2){
+        const start=pts[j]*scale,end=Math.round(pts[j+2]*scale);
+        const slope=(pts[j+3]-pts[j+1])*.25;
+        const normal=scale*sqrt(1+slope*slope);
+        const radius=normal*thickness*.5,base=normal*.505;
+        const glow=focus>.02?min(normal,scale*1.8)*5.5:0;
+        // A contour never reaches past its two endpoints, even at a
+        // near-vertical crease where projected line widths get large.
+        const radiusY=max(thickness*.5,glow?5.5:0);
+        const ridgeTop=(min(pts[j+1],pts[j+3])-radiusY)*scale-1;
+        const reach=max(radius,base,glow)+.5;
+        let y=pts[j+1]*scale+(x+.5-start)*slope;
+        for(;x<end;x++,y+=slope){
+          const bottom=limit[x];
+          const top=max(0,Math.ceil(max(y-reach-.5,ridgeTop)));
+          if(top>=bottom)continue;
+          limit[x]=min(bottom,max(0,Math.ceil(y-.5)));
+          for(let row=top,idx=(row*width+x)*4;row<bottom;row++,idx+=4*width){
+            const distance=abs(row+.5-y);
+            let c=ground,alpha=row+.5>=y?1:0;
+            if(distance<reach){
+              // Compose the base line, two soft highlight bands and lit edge.
+              const a=baseAlpha*clamp(base+.5-distance);
+              const b=glow?focus*(.085*clamp(glow+.5-distance)+.22*clamp(glow*.5+.5-distance)):0;
+              const d=opacity*clamp(radius+.5-distance);
+              if(a){alpha+=a*(1-alpha);c=mix(c,near,a/alpha)}
+              if(b){alpha+=b*(1-alpha);c=mix(c,glint,b/alpha)}
+              if(d){alpha+=d*(1-alpha);c=mix(c,tone,d/alpha)}
+            }
+            if(!alpha)continue;
+            // Only the antialiased fringe of a closer ridge can overlap us.
+            const front=pixels[idx+3]/255;
+            if(front){
+              alpha=front+alpha*(1-front);
+              c=mix(c,(pixels[idx]<<16)|(pixels[idx+1]<<8)|pixels[idx+2],front/alpha);
+            }
+            pixels[idx]=c>>16;pixels[idx+1]=(c>>8)&255;pixels[idx+2]=c&255;pixels[idx+3]=alpha*255;
+          }
+        }
+      }
+    }
+    return {width,context,begin,band,finish(){context.putImageData(image,0,0)}};
+  }
+  let cached;
   function paintTerrain(ink,{turn=0,seconds=null}={}){
-    const {fill,line}=ink;
+    const {fill,line,context}=ink;
+    if(context&&(cached?.context!==context||cached.width!==context.canvas.width))cached=makeSurface(context);
+    const surface=context?cached:null;
+    if(surface)surface.begin();
     project(turn);
-    breathe(seconds);
-    for(let i=0;i<rows;i++){
+    breathe(seconds,!surface);
+    for(let row=0;row<rows;row++){
+      const i=surface?rows-1-row:row;
       const v=(i-36)/40,pts=paths[i],start=i*stride;
       const factor=clamp((i-4)/99),focus=shine[i],wash=halo[i];
-      fill(pts.concat(1200,672,0,672),mix(0x252746,0x0e2037,factor));
+      const ground=mix(0x252746,0x0e2037,factor);
+      if(!surface)fill(pts.concat(1200,672,0,672),ground);
       const dense=clamp(1-abs(v)*.8);
       const near=mix(depthTone,night?0x5ef1db:0x63dacb,clamp(v*1.34));
       const inShadow=mix(0x313761,0x24516c,factor);
       const glint=night?0x8fffea:0xffc495;
-      line(pts,near,1.01,.19+dense*.25);
-      if(focus>.02){
+      const baseAlpha=.19+dense*.25;
+      if(!surface)line(pts,near,1.01,baseAlpha);
+      if(!surface&&focus>.02){
         line(pts,glint,11,.085*focus);
         line(pts,glint,5.5,.22*focus);
       }
       for(let k=0;k<pts.length-2;k+=6){
         const p=start+k/2;
-        if(!(visible[p]||visible[p+1]||visible[p+2]||visible[p+3]))continue;
+        if(!surface&&!(visible[p]||visible[p+1]||visible[p+2]||visible[p+3]))continue;
         const j=k+6,y=pts[k+1],slope=(pts[j+1]-y)/12;
         const elev=clamp((548-y)/314);
         // Feather strokes where the moving foothills meet the tree line.
         const fade=i>81?1:clamp((elev-.005)/.03+wash);
-        if(fade<.001)continue;
+        if(!surface&&fade<.001)continue;
         const light=clamp(.37+slope*.43+elev*.33);
         const snow=mix(near,night?0xd1f5ff:0xffddda,clamp((elev-.45)*2.15+light*.22));
         let tone=mix(inShadow,snow,light),alpha=.51+.43*light,width=1.1+elev*.52;
@@ -200,10 +273,12 @@ function mountainScene(pen, variant = 0, night = false, view = {}) {
           tone=mix(tone,night?0xeaffff:0xfff1d2,strength*light*.8);
           width+=strength*1.35;alpha=clamp(alpha+strength*.56);
         }
-        if(ink.segment)ink.segment(pts,tone,width,alpha*fade,k,j);
+        if(surface)surface.band(pts,k,ground,near,baseAlpha,glint,focus,tone,width,alpha*fade);
+        else if(ink.segment)ink.segment(pts,tone,width,alpha*fade,k,j);
         else line(pts.slice(k,j+2),tone,width,alpha*fade);
       }
     }
+    if(surface)surface.finish();
   }
   // A browser caches the two static layers. A file export uses one pen.
   if(pen.beginForeground)pen.beginForeground();
@@ -217,10 +292,12 @@ function mountainScene(pen, variant = 0, night = false, view = {}) {
     if(sign===1)pts.push(...side,x+.03*size,y,x-.03*size,y);else for(let i=side.length-2;i>=0;i-=2)pts.push(side[i],side[i+1]);
     }fill(pts,c);
   }
+  const forest=new Float32Array(241);
   for(let j=0;j<3;j++){
     let a=[0,668],c=[0x162b45,0x102136,0x0b192f][j];
     for(let x=0;x<=1200;x+=5){
       let y=552+32*j+(23-j*4)*n(x/145+j*19)+7*n(x/42+j*7)-max(x-942,0)*.21-32*cos(.002*x+.6*j);
+      if(j===0)forest[x/5]=y;
       a.push(x,y);pine(x,y+1,6+rand()*(10+5*j),c)
     }
     a.push(1200,668);fill(a,c);
