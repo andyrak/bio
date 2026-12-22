@@ -1,54 +1,102 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-  <head>
-   
-    {{> head }}
-    
-    <!--- THEMES: in settings.json change 'glitch' to 'gallery', 'menu', or any other theme in the layout/themes folder --->
-    <link rel="stylesheet" type="text/css" href="/styles/themes/{{settings.theme}}.css" />
-  </head>
-  <body>
-    <main>
-      <div class="wrapper">
-        <div class="content">
-          
-          {{#if settings.splash}}
-            <div class="splash">
-              <div class="logo">
-                <img src="{{settings.avatar}}" />
-              </div>
-            </div>
-          {{/if}}
-          
-          <div class="header">
-            {{> avatar }}
-            {{> name }}
-          </div>
-
-          <!--- If write URL Youtube video embed in settings, show it --->
-          {{#if settings.youtubeVideo }}
-            {{> youtube}}
-          {{/if}}
-
-          <!--- If write Twitch username in settings and you are ONLINE, show it --->
-          {{#if settings.twitchAccount }}
-            {{> twitch}}
-          {{/if}}
-
-          <!--- Principal networks --->
-          {{> links }}
-
-          <!--- Secondary networks --->
-          {{> social }}
-          
-          {{#if settings.videoBackground}}
-          <video autoplay muted loop id="video">
-            <source src="{{settings.videoBackground}}" type="video/mp4">
-          </video>
-          {{/if}}
-        
-        </div>
-      </div>
-    </main>  
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Andy Rakauskas • Engineering manager and maker</title>
+<meta name="description" content="Seattle-area platform engineering manager and maker. Andy Rakauskas builds software, home automation projects and 3D-printed tools.">
+<meta name="theme-color" content="#090f21">
+<link rel="canonical" href="https://arakulo.us/">
+<link rel="icon" href="/assets/mark.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Andy Rakauskas • Engineering manager and maker">
+<meta property="og:description" content="Code, 3D prints and assorted projects from a workbench near Seattle.">
+<meta property="og:url" content="https://arakulo.us/">
+<meta property="og:image" content="https://arakulo.us/assets/cascades.jpg">
+<meta property="og:image:alt" content="A mountain drawn with hundreds of fine lines against a striped setting sun.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/site.css">
+<script defer src="/landscape.js"></script>
+<script defer src="/site.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<header class="bar page">
+<a href="#home" class="wordmark"><img src="/assets/mark.svg" width="44" height="36" alt="">arakulo.us</a>
+<nav aria-label="Main"><a href="#workbench">Projects</a><a href="#elsewhere">Elsewhere</a><a class="contact" href="mailto:ar@arakulo.us">Say hello</a></nav>
+</header>
+<main id="main">
+<section class="horizon" id="home" aria-labelledby="name">
+ <div class="intro page">
+  <div class="story">
+    <h1 id="name">Andy<br>Rakauskas<span>.</span></h1>
+    <p>I lead platform engineering teams near Seattle. At home, I build things with code, a soldering iron and a 3D printer.</p>
+    <div class="sites"><a href="https://github.com/andyrak" rel="me">GitHub</a><a href="https://www.linkedin.com/in/arakauskas/" rel="me">LinkedIn</a><a href="mailto:ar@arakulo.us">Email</a></div>
+  </div>
+ </div>
+ <div class="scene">
+  <img src="/assets/ridgeline.webp" width="1920" height="1360" alt="" fetchpriority="high" draggable="false">
+  <canvas width="1920" height="1360" aria-hidden="true"></canvas>
+  <div id="mountain" hidden tabindex="0" role="slider" aria-label="Mountain rotation" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" aria-describedby="mountainHelp"></div>
+  <span id="mountainHelp" hidden>Drag sideways or use the left and right arrows to rotate the mountain. Escape resets your rotation. While animation is on, scrolling also turns the mountain.</span>
+  <div class="scene-tools" hidden>
+   <span id="gesture" aria-hidden="true">Scroll or drag to rotate</span>
+   <button type="button" id="resetView" hidden>Reset rotation</button>
+  </div>
+ </div>
+ <div class="settings page">
+  <div class="local"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.5" fill="none"><circle cx="10" cy="10" r="8.2"/><path d="M10 4v6l4 2.5"/></svg>Seattle, WA <time id="clock"></time></div>
+  <div class="adjust" hidden>
+   <button type="button" id="motion" aria-label="Pause mountain animation" title="Pause mountain animation"><svg aria-hidden="true" viewBox="0 0 24 24"><path id="motionIcon" d="M8 5v14M16 5v14"/></svg></button>
+   <button type="button" id="sky" aria-pressed="false" aria-label="Night sky"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.4 14.3A9 9 0 0 1 9.7 3.6a8.9 8.9 0 1 0 10.7 10.7Z"/></svg><span id="skyLabel">Night sky</span></button>
+   <button type="button" id="random"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 19 11 4l9.5 15Zm5-9 3 2 3-2M16 5h6m-3-3v6"/></svg>New peak</button>
+  </div>
+ </div>
+ <span id="weather" role="status" class="sr"></span>
+</section>
+<section class="page bench" id="workbench" aria-labelledby="things">
+ <h2 id="things">On my workbench</h2>
+ <div class="projects">
+  <div class="projects-list">
+   <article data-image="port">
+    <h3><button type="button" id="port" aria-controls="port-text" aria-expanded="true">Port Move</button></h3>
+    <div id="port-text"><p>When the cable in port 1 needs to land in port 13, I want both numbers on the cable. I built an offline tool that turns a port map into printable tags and a checklist.</p>
+    <a id="portLink" href="/assets/port-move-sample.pdf">See the eight-port sample (PDF)</a></div>
+   </article>
+   <article data-image="hockey">
+    <h3><button type="button" id="hockey" aria-controls="hockey-text" aria-expanded="true">Hockey on 64 × 32 pixels</button></h3>
+    <div id="hockey-text"><p>A little scoreboard for the Tidbyt display. It cycles through PWHL scores, game schedules and standings, so I can check the game without reaching for my phone.</p>
+    <a href="https://github.com/andyrak/tidbyt-pwhl">Explore the scoreboard on GitHub</a></div>
+   </article>
+   <article data-image="speaker">
+    <h3><button type="button" id="speaker" aria-controls="speaker-text" aria-expanded="true">A home for a voice assistant</button></h3>
+    <div id="speaker-text"><p>The fun part of a smart speaker is deciding what goes inside. These OpenSCAD enclosures fit a ReSpeaker board, a full-range driver and an amplifier for Home Assistant.</p>
+    <a href="https://github.com/andyrak/respeaker">Get the enclosure designs</a></div>
+   </article>
+  </div>
+  <div class="display">
+    <figure data-for="port"><img alt="Three 3D models of Port Move cable tags with old and new port numbers." src="/assets/port-move.webp" width="1550" height="1327" loading="lazy"></figure>
+    <figure data-for="hockey" hidden><img alt="Illustration of a tabletop pixel display showing a fictional Seattle and Boston hockey matchup." src="/assets/hockey.svg" width="960" height="740" loading="lazy"></figure>
+    <figure data-for="speaker" hidden><img alt="A technical illustration showing the lid, driver, body and base of a speaker separated vertically." src="/assets/speaker.svg" width="960" height="740" loading="lazy"></figure>
+  </div>
+ </div>
+</section>
+<section class="page links" id="elsewhere" aria-labelledby="contact">
+ <div><h2 id="contact">Elsewhere</h2>
+ <p>Massachusetts raised, Pacific Northwest based. I’m usually cooking, working in the garden, or drinking a coffee I told myself I didn’t need.</p>
+ <a class="email" href="mailto:ar@arakulo.us">ar@arakulo.us</a></div>
+ <div class="profiles" aria-label="Social links">
+  <a href="https://github.com/andyrak" rel="me">GitHub</a>
+  <a href="https://www.linkedin.com/in/arakauskas/" rel="me">LinkedIn</a>
+  <a href="https://mastodon.social/@andyrak" rel="me">Mastodon</a>
+  <a href="https://open.spotify.com/user/andyrak5" rel="me">Spotify</a>
+  <a href="https://www.instagram.com/andyrak/" rel="me">Instagram</a>
+  <a href="https://www.twitch.tv/andyrak5" rel="me">Twitch</a>
+  <a href="https://www.facebook.com/andyrak" rel="me">Facebook</a>
+  <a href="https://vercel.com/andyrak" rel="me">Vercel</a>
+ </div>
+</section>
+</main>
+<footer class="page"><a href="#home" class="wordmark"><img src="/assets/mark.svg" alt="" width="33" height="26">andyrak</a><a href="https://gofund.me/5cda6239">#StopAsianHate</a></footer>
+</body>
 </html>
